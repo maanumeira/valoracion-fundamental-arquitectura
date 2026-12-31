@@ -1,0 +1,18 @@
+[project]
+name = "valoracion-fundamental-arquitectura"
+version = "0.1.0"
+description = "Arquitectura de referencia, ADRs, specs y contratos deterministas para combinar valoración fundamental y LLMs."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

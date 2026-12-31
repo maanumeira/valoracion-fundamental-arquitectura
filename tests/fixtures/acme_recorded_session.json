@@ -1,0 +1,83 @@
+{
+  "as_of": "2026-12-15",
+  "identity": {
+    "isin": "US0000000001",
+    "ticker": "ACME",
+    "name": "ACME Industrial Systems Corp.",
+    "sector": "Industrials",
+    "country": "United States"
+  },
+  "annual_statement": {
+    "fiscal_year": 2025,
+    "revenue": "1000000000",
+    "operating_income": "185000000",
+    "net_income": "132000000",
+    "free_cash_flow": "154000000",
+    "total_debt": "310000000",
+    "cash_and_equivalents": "190000000",
+    "shares_outstanding": "50000000",
+    "currency": "USD"
+  },
+  "search_returned_urls": [
+    "https://ir.acme-example.test/filings/annual-report-2025",
+    "https://ir.acme-example.test/releases/q3-2026-backlog",
+    "https://news.sector-example.test/industrial-automation-outlook-2026"
+  ],
+  "raw_llm_output": {
+    "business": [
+      {
+        "summary": "  Designs and maintains industrial automation hardware under multi-year service contracts.  ",
+        "published_date": "2026-02-20",
+        "source_name": "ACME Annual Report 2025",
+        "source_url": "https://ir.acme-example.test/filings/annual-report-2025"
+      },
+      {
+        "summary": "Designs and maintains industrial automation hardware under multi-year service contracts.",
+        "published_date": "2026-02-20",
+        "source_name": "ACME Annual Report 2025",
+        "source_url": "https://ir.acme-example.test/filings/annual-report-2025"
+      },
+      {
+        "summary": "Hallucinated claim pointing to an unverified URL that was never returned by search.",
+        "published_date": "2026-06-10",
+        "source_name": "Fabricated Source",
+        "source_url": "https://fabricated-example.test/never-returned"
+      }
+    ],
+    "sector": [
+      {
+        "summary": "Factory reshoring is sustaining demand for automated logistics equipment across North America.",
+        "published_date": "2026-09",
+        "source_name": "Sector Outlook",
+        "source_url": "https://news.sector-example.test/industrial-automation-outlook-2026"
+      }
+    ],
+    "moat": [
+      {
+        "summary": "High switching costs tied to proprietary spare-parts calibration and multi-year maintenance SLAs.",
+        "published_date": "2026-02-20",
+        "source_name": "ACME Annual Report 2025",
+        "source_url": "https://ir.acme-example.test/filings/annual-report-2025",
+        "is_opinion": true
+      }
+    ],
+    "risks": [
+      {
+        "risk_name": "Customer concentration",
+        "impact": "Top five industrial accounts represent a material share of recurring maintenance renewals.",
+        "horizon": "Medium term (2-4 years)",
+        "published_date": "2026-02-20",
+        "source_name": "ACME Annual Report 2025",
+        "source_url": "https://ir.acme-example.test/filings/annual-report-2025"
+      },
+      {
+        "risk_name": "Invalid future-dated risk",
+        "impact": "Should be discarded because the cited date is in the future.",
+        "horizon": "Long term",
+        "published_date": "2099-01-01",
+        "source_name": "ACME Q3 Release",
+        "source_url": "https://ir.acme-example.test/releases/q3-2026-backlog"
+      }
+    ]
+  }
+}
