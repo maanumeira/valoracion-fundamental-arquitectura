@@ -18,6 +18,10 @@ class BudgetExceededError(RuntimeError):
     """Raised before calling an external LLM when the monthly cap would be breached."""
 
 
+class QualitativeProviderError(RuntimeError):
+    """Raised by a QualitativeLLMPort adapter when the upstream provider fails."""
+
+
 @dataclass(frozen=True, slots=True)
 class UsageRecord:
     """Audit entry persisted for every LLM call attempt (succeeded or failed)."""

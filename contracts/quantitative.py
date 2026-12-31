@@ -51,6 +51,7 @@ class QuantitativeSnapshot:
     identity: CompanyIdentity
     as_of: date
     fiscal_year: int
+    currency: str
     operating_margin: Decimal
     net_margin: Decimal
     fcf_margin: Decimal
@@ -89,6 +90,9 @@ def compute_quantitative_snapshot(
         raise ValueError("revenue must be strictly positive")
     if statement.shares_outstanding <= 0:
         raise ValueError("shares_outstanding must be strictly positive")
+    if not isinstance(statement.currency, str) or not statement.currency.strip():
+        raise ValueError("currency must be a non-empty string")
+    currency = statement.currency.strip()
 
     operating_margin = _quantize(statement.operating_income / statement.revenue, _FOUR_DP)
     net_margin = _quantize(statement.net_income / statement.revenue, _FOUR_DP)
@@ -103,6 +107,7 @@ def compute_quantitative_snapshot(
         identity=identity,
         as_of=as_of,
         fiscal_year=statement.fiscal_year,
+        currency=currency,
         operating_margin=operating_margin,
         net_margin=net_margin,
         fcf_margin=fcf_margin,

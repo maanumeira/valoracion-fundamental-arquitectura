@@ -10,6 +10,7 @@ from contracts.ports import (
     MarketDataPort,
     MonthlyBudgetGuard,
     QualitativeLLMPort,
+    QualitativeProviderError,
     UsageRecord,
 )
 from contracts.qualitative import (
@@ -36,6 +37,7 @@ __all__ = [
     "MonthlyBudgetGuard",
     "QualitativeBrief",
     "QualitativeLLMPort",
+    "QualitativeProviderError",
     "QuantitativeSnapshot",
     "RiskClaim",
     "SourceClaim",

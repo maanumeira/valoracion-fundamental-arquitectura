@@ -28,6 +28,22 @@ QUANTITATIVE_ALLOWED_STDLIB = frozenset(
         "typing",
     }
 )
+DISALLOWED_NETWORK_STDLIB = frozenset(
+    {
+        "asyncio",
+        "ftplib",
+        "http",
+        "imaplib",
+        "poplib",
+        "smtplib",
+        "socket",
+        "socketserver",
+        "ssl",
+        "telnetlib",
+        "urllib",
+        "xmlrpc",
+    }
+)
 
 
 class TestArchitecturalBoundary(unittest.TestCase):
@@ -80,9 +96,12 @@ class TestArchitecturalBoundary(unittest.TestCase):
                     f"Disallowed from-import '{node.module}' in quantitative.py",
                 )
 
-    def test_all_contracts_have_zero_third_party_dependencies(self) -> None:
-        allowed_roots = sys.stdlib_module_names | {"__future__", "contracts"}
-        for py_file in sorted((REPO_ROOT / "contracts").glob("*.py")):
+    def test_all_contracts_have_zero_third_party_or_network_dependencies(self) -> None:
+        allowed_roots = (sys.stdlib_module_names - DISALLOWED_NETWORK_STDLIB) | {
+            "__future__",
+            "contracts",
+        }
+        for py_file in sorted((REPO_ROOT / "contracts").rglob("*.py")):
             tree = ast.parse(py_file.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
@@ -91,7 +110,8 @@ class TestArchitecturalBoundary(unittest.TestCase):
                         self.assertIn(
                             root,
                             allowed_roots,
-                            f"Third-party import '{alias.name}' in {py_file.name}",
+                            f"Disallowed third-party or network import '{alias.name}' in "
+                            f"{py_file.name}",
                         )
                 elif isinstance(node, ast.ImportFrom):
                     self.assertEqual(node.level, 0, f"Relative import in {py_file.name}")
@@ -99,7 +119,8 @@ class TestArchitecturalBoundary(unittest.TestCase):
                     self.assertIn(
                         root,
                         allowed_roots,
-                        f"Third-party from-import '{node.module}' in {py_file.name}",
+                        f"Disallowed third-party or network from-import '{node.module}' in "
+                        f"{py_file.name}",
                     )
 
     def test_quantitative_snapshot_is_immutable(self) -> None:
@@ -116,6 +137,8 @@ class TestArchitecturalBoundary(unittest.TestCase):
             replace(self.statement, shares_outstanding=Decimal("Infinity")),
             replace(self.statement, free_cash_flow=Decimal("NaN")),
             replace(self.statement, total_debt=Decimal("-Infinity")),
+            replace(self.statement, currency=""),
+            replace(self.statement, currency="   "),
         ]
         for bad_stmt in invalid_cases:
             with self.subTest(bad_stmt=bad_stmt), self.assertRaises(ValueError):
@@ -171,6 +194,7 @@ class TestArchitecturalBoundary(unittest.TestCase):
         dossier_with_ai = CompanyDossier(quantitative=snapshot, qualitative=brief)
 
         self.assertEqual(dossier_without_ai.quantitative, dossier_with_ai.quantitative)
+        self.assertEqual(dossier_with_ai.quantitative.currency, "USD")
         self.assertEqual(dossier_with_ai.quantitative.operating_margin, Decimal("0.1850"))
         self.assertEqual(dossier_with_ai.quantitative.net_debt, Decimal("120000000.00"))
         self.assertEqual(dossier_with_ai.quantitative.fcf_per_share, Decimal("3.08"))

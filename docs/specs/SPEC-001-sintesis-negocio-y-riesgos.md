@@ -31,7 +31,7 @@ Solicitud (ISIN) ─► Valida formato y concurrencia ─► 202 Accepted (proce
 5. **Umbral mínimo:** si tras el filtro no queda al menos 1 punto de negocio y 1 de riesgos, la operación falla con error controlado y no sobrescribe el último estado válido.
 
 ### Control operativo y presupuesto
-6. **Tope de gasto *fail-closed*:** antes de invocar al proveedor LLM, el guardián de presupuesto verifica `spent + worst_case_cost <= monthly_cap`. Si lo excede, rechaza la llamada localmente sin tocar red.
+6. **Tope de gasto *fail-closed*:** antes de invocar al proveedor LLM, el guardián de presupuesto verifica `spent + in_flight + worst_case_cost <= monthly_cap` con reserva atómica previa. Si lo excede, rechaza la llamada localmente sin tocar red.
 7. **Concurrencia acotada:** solo se permite una síntesis en vuelo a la vez por tarea; peticiones concurrentes reciben `409 Conflict` con estado claro.
 
 ## 3. Contrato de datos

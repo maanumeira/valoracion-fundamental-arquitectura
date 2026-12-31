@@ -12,7 +12,11 @@ from pathlib import Path
 from typing import Any
 
 from contracts.dossier import CompanyDossier, build_company_dossier
-from contracts.ports import BudgetExceededError, MonthlyBudgetGuard
+from contracts.ports import (
+    BudgetExceededError,
+    MonthlyBudgetGuard,
+    QualitativeProviderError,
+)
 from contracts.qualitative import (
     MAX_LONG_TEXT,
     MAX_SHORT_TEXT,
@@ -332,8 +336,9 @@ class TestGroundingAndBudget(unittest.TestCase):
 
     def test_budget_guard_prevents_concurrent_toctou_overspend(self) -> None:
         guard = MonthlyBudgetGuard(monthly_cap_usd=Decimal("2.00"))
-        start_barrier = threading.Barrier(5)
-        release_event = threading.Event()
+        start_barrier = threading.Barrier(5, timeout=2.0)
+        # Forces both permitted calls to overlap outside the lock while the other 3 are blocked.
+        in_flight_barrier = threading.Barrier(2, timeout=2.0)
         succeeded = 0
         blocked = 0
         counter_lock = threading.Lock()
@@ -346,7 +351,7 @@ class TestGroundingAndBudget(unittest.TestCase):
                     operation="qualitative_brief",
                     as_of=self.today,
                     worst_case_cost_usd=Decimal("1.00"),
-                    call=lambda: release_event.wait(timeout=0.05),
+                    call=in_flight_barrier.wait,
                 )
                 with counter_lock:
                     succeeded += 1
@@ -403,6 +408,7 @@ class TestGroundingAndBudget(unittest.TestCase):
         )
         self.assertIsNotNone(dossier.qualitative)
         self.assertIsNone(dossier.qualitative_error)
+        self.assertEqual(dossier.quantitative.currency, "USD")
         self.assertEqual(dossier.qualitative.discarded_count, 2)  # type: ignore[union-attr]
         self.assertEqual(len(llm.received_contexts), 1)
         self.assertNotIn("revenue", llm.received_contexts[0])
@@ -421,21 +427,27 @@ class TestGroundingAndBudget(unittest.TestCase):
         self.assertEqual(degraded_budget.quantitative, dossier.quantitative)
         self.assertEqual(len(llm.received_contexts), 1)
 
-        # 3. Provider timeout: degrades gracefully without altering quantitative metrics.
-        failing_llm = _FakeQualitativeLLMAdapter(
-            self.fixture["raw_llm_output"],
-            self.allowed_urls,
-            error=TimeoutError("provider timeout"),
-        )
-        degraded_timeout = build_company_dossier(
-            isin=self.identity.isin,
-            as_of=self.today,
-            market_data=self.market_data,
-            llm=failing_llm,
-        )
-        self.assertIsNone(degraded_timeout.qualitative)
-        self.assertEqual(degraded_timeout.qualitative_error, "provider timeout")
-        self.assertEqual(degraded_timeout.quantitative, dossier.quantitative)
+        # 3. Provider failures (timeout, network error, SDK wrapper error) degrade gracefully.
+        for injected_error in (
+            TimeoutError("provider timeout"),
+            ConnectionError("upstream connection reset"),
+            QualitativeProviderError("malformed provider JSON"),
+        ):
+            with self.subTest(error=type(injected_error).__name__):
+                failing_llm = _FakeQualitativeLLMAdapter(
+                    self.fixture["raw_llm_output"],
+                    self.allowed_urls,
+                    error=injected_error,
+                )
+                degraded = build_company_dossier(
+                    isin=self.identity.isin,
+                    as_of=self.today,
+                    market_data=self.market_data,
+                    llm=failing_llm,
+                )
+                self.assertIsNone(degraded.qualitative)
+                self.assertEqual(degraded.qualitative_error, str(injected_error))
+                self.assertEqual(degraded.quantitative, dossier.quantitative)
 
 
 if __name__ == "__main__":

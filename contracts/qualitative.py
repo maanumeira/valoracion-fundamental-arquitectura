@@ -19,9 +19,9 @@ SECTION_LIMITS: dict[str, int] = {
 }
 
 _WHITESPACE_RE = re.compile(r"\s+")
-_ISO_YEAR_RE = re.compile(r"^\d{4}$")
-_ISO_MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
-_ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_YEAR_RE = re.compile(r"^\d{4}$", re.ASCII)
+_ISO_MONTH_RE = re.compile(r"^\d{4}-\d{2}$", re.ASCII)
+_ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$", re.ASCII)
 
 
 class InsufficientGroundedDataError(ValueError):

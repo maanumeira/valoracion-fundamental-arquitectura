@@ -11,6 +11,7 @@ from contracts.ports import (
     MarketDataPort,
     MonthlyBudgetGuard,
     QualitativeLLMPort,
+    QualitativeProviderError,
 )
 from contracts.qualitative import (
     InsufficientGroundedDataError,
@@ -100,7 +101,13 @@ def build_company_dossier(
             reference_fiscal_year=statement.fiscal_year,
             today=as_of,
         )
-    except (BudgetExceededError, InsufficientGroundedDataError, RuntimeError, TimeoutError) as exc:
+    except (
+        BudgetExceededError,
+        InsufficientGroundedDataError,
+        QualitativeProviderError,
+        OSError,
+        RuntimeError,
+    ) as exc:
         return CompanyDossier(
             quantitative=quantitative,
             qualitative=None,
