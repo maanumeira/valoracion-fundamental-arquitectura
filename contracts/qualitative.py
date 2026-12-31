@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
 MAX_LONG_TEXT = 600
 MAX_SHORT_TEXT = 200
+MIN_VALID_YEAR = 1900
 SECTION_LIMITS: dict[str, int] = {
     "business": 4,
     "sector": 4,
@@ -89,7 +90,7 @@ def _is_valid_iso_date_not_future(raw: Any, today: date) -> bool:
             return False
     except ValueError:
         return False
-    return parsed <= today
+    return parsed.year >= MIN_VALID_YEAR and parsed <= today
 
 
 def _is_allowed_url(raw: Any, allowed_urls: frozenset[str]) -> bool:
@@ -101,8 +102,18 @@ def _is_allowed_url(raw: Any, allowed_urls: frozenset[str]) -> bool:
     return url in allowed_urls
 
 
+def _extract_section_items(raw_payload: Mapping[str, Any], key: str) -> tuple[Sequence[Any], int]:
+    """Safely extract a section list from untrusted LLM JSON without crashing on null/str."""
+    raw_value = raw_payload.get(key)
+    if raw_value is None:
+        return (), 0
+    if isinstance(raw_value, (str, bytes, Mapping)) or not isinstance(raw_value, Sequence):
+        return (), 1
+    return raw_value, 0
+
+
 def _filter_source_claims(
-    items: Iterable[Mapping[str, Any]],
+    items: Sequence[Any],
     *,
     allowed_urls: frozenset[str],
     today: date,
@@ -159,7 +170,7 @@ def _filter_source_claims(
 
 
 def _filter_risk_claims(
-    items: Iterable[Mapping[str, Any]],
+    items: Sequence[Any],
     *,
     allowed_urls: frozenset[str],
     today: date,
@@ -219,31 +230,39 @@ def validate_and_filter_brief(
     today: date,
 ) -> QualitativeBrief:
     """Apply deterministic grounding, date, length, and deduplication checks to LLM output."""
+    if not isinstance(raw_payload, Mapping):
+        raise InsufficientGroundedDataError("LLM payload must be a JSON object.")
+
     url_allowlist = frozenset(url.strip() for url in allowed_urls if isinstance(url, str))
 
+    raw_business, m_business = _extract_section_items(raw_payload, "business")
+    raw_sector, m_sector = _extract_section_items(raw_payload, "sector")
+    raw_moat, m_moat = _extract_section_items(raw_payload, "moat")
+    raw_risks, m_risks = _extract_section_items(raw_payload, "risks")
+
     business, d_business = _filter_source_claims(
-        raw_payload.get("business", ()),
+        raw_business,
         allowed_urls=url_allowlist,
         today=today,
         limit=SECTION_LIMITS["business"],
         require_opinion_flag=False,
     )
     sector, d_sector = _filter_source_claims(
-        raw_payload.get("sector", ()),
+        raw_sector,
         allowed_urls=url_allowlist,
         today=today,
         limit=SECTION_LIMITS["sector"],
         require_opinion_flag=False,
     )
     moat, d_moat = _filter_source_claims(
-        raw_payload.get("moat", ()),
+        raw_moat,
         allowed_urls=url_allowlist,
         today=today,
         limit=SECTION_LIMITS["moat"],
         require_opinion_flag=True,
     )
     risks, d_risks = _filter_risk_claims(
-        raw_payload.get("risks", ()),
+        raw_risks,
         allowed_urls=url_allowlist,
         today=today,
         limit=SECTION_LIMITS["risks"],
@@ -254,6 +273,9 @@ def validate_and_filter_brief(
             "Grounded synthesis requires at least one valid business claim and one valid risk."
         )
 
+    total_discarded = (
+        m_business + m_sector + m_moat + m_risks + d_business + d_sector + d_moat + d_risks
+    )
     return QualitativeBrief(
         isin=isin,
         generated_at=today,
@@ -262,5 +284,5 @@ def validate_and_filter_brief(
         sector=sector,
         moat=moat,
         risks=risks,
-        discarded_count=d_business + d_sector + d_moat + d_risks,
+        discarded_count=total_discarded,
     )

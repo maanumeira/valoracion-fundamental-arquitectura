@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Any, Protocol, TypeVar
 
@@ -21,7 +23,11 @@ class UsageRecord:
     """Audit entry persisted for every LLM call attempt (succeeded or failed)."""
 
     operation: str
+    month: str
+    recorded_on: date
     estimated_cost_usd: Decimal
+    max_input_tokens: int
+    max_output_tokens: int
     succeeded: bool
 
 
@@ -42,57 +48,104 @@ class QualitativeLLMPort(Protocol):
     ) -> tuple[Mapping[str, Any], frozenset[str]]: ...
 
 
+def _require_finite_decimal(name: str, value: Decimal) -> None:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError(f"{name} must be a finite Decimal")
+
+
 class MonthlyBudgetGuard:
-    """Fail-closed in-application budget check before invoking an LLM provider (ADR-004)."""
+    """Thread-safe, fail-closed monthly budget guard using reserve-before-call semantics.
+
+    In production this pairs with a PostgreSQL transaction/lock on the usage ledger;
+    here ``threading.Lock`` + in-flight reservation enforces the exact same invariant
+    without holding the lock during external provider I/O.
+    """
 
     def __init__(self, monthly_cap_usd: Decimal) -> None:
+        _require_finite_decimal("monthly_cap_usd", monthly_cap_usd)
         if monthly_cap_usd <= 0:
-            raise ValueError("monthly_cap_usd must be positive")
+            raise ValueError("monthly_cap_usd must be strictly positive")
         self._monthly_cap_usd = monthly_cap_usd
+        self._lock = threading.Lock()
         self._ledger: list[UsageRecord] = []
+        self._in_flight_by_month: dict[str, Decimal] = {}
 
-    @property
-    def spent_usd(self) -> Decimal:
-        return sum((entry.estimated_cost_usd for entry in self._ledger), Decimal("0"))
+    def spent_usd(self, month: str | None = None) -> Decimal:
+        """Return total recorded spend across all months or for a specific ``YYYY-MM`` month."""
+        with self._lock:
+            return self._spent_unlocked(month)
+
+    def _spent_unlocked(self, month: str | None) -> Decimal:
+        return sum(
+            (
+                entry.estimated_cost_usd
+                for entry in self._ledger
+                if month is None or entry.month == month
+            ),
+            Decimal("0"),
+        )
 
     @property
     def ledger(self) -> tuple[UsageRecord, ...]:
-        return tuple(self._ledger)
+        with self._lock:
+            return tuple(self._ledger)
 
     def execute(
         self,
         *,
         operation: str,
+        as_of: date,
         worst_case_cost_usd: Decimal,
         call: Callable[[], T],
+        max_input_tokens: int = 4000,
+        max_output_tokens: int = 1500,
     ) -> T:
-        """Verify budget headroom atomically before calling the provider and log every attempt."""
+        """Reserve worst-case headroom atomically before invoking the provider and log outcome."""
+        _require_finite_decimal("worst_case_cost_usd", worst_case_cost_usd)
         if worst_case_cost_usd < 0:
             raise ValueError("worst_case_cost_usd cannot be negative")
+        if max_input_tokens < 0 or max_output_tokens < 0:
+            raise ValueError("token ceilings cannot be negative")
 
-        if self.spent_usd + worst_case_cost_usd > self._monthly_cap_usd:
-            raise BudgetExceededError(
-                f"Operation '{operation}' blocked: spent={self.spent_usd} + "
-                f"worst_case={worst_case_cost_usd} exceeds cap={self._monthly_cap_usd}"
+        month_key = as_of.strftime("%Y-%m")
+
+        with self._lock:
+            committed = self._spent_unlocked(month_key) + self._in_flight_by_month.get(
+                month_key, Decimal("0")
+            )
+            if committed + worst_case_cost_usd > self._monthly_cap_usd:
+                raise BudgetExceededError(
+                    f"Operation '{operation}' blocked for {month_key}: "
+                    f"committed={committed} + worst_case={worst_case_cost_usd} "
+                    f"exceeds cap={self._monthly_cap_usd}"
+                )
+            self._in_flight_by_month[month_key] = (
+                self._in_flight_by_month.get(month_key, Decimal("0")) + worst_case_cost_usd
             )
 
+        succeeded = False
         try:
             result = call()
-        except Exception:
-            self._ledger.append(
-                UsageRecord(
-                    operation=operation,
-                    estimated_cost_usd=worst_case_cost_usd,
-                    succeeded=False,
+            succeeded = True
+            return result
+        finally:
+            with self._lock:
+                remaining = (
+                    self._in_flight_by_month.get(month_key, Decimal("0")) - worst_case_cost_usd
                 )
-            )
-            raise
+                if remaining <= 0:
+                    self._in_flight_by_month.pop(month_key, None)
+                else:
+                    self._in_flight_by_month[month_key] = remaining
 
-        self._ledger.append(
-            UsageRecord(
-                operation=operation,
-                estimated_cost_usd=worst_case_cost_usd,
-                succeeded=True,
-            )
-        )
-        return result
+                self._ledger.append(
+                    UsageRecord(
+                        operation=operation,
+                        month=month_key,
+                        recorded_on=as_of,
+                        estimated_cost_usd=worst_case_cost_usd,
+                        max_input_tokens=max_input_tokens,
+                        max_output_tokens=max_output_tokens,
+                        succeeded=succeeded,
+                    )
+                )

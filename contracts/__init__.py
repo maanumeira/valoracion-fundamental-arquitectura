@@ -1,6 +1,10 @@
 """Public architectural contracts for deterministic valuation + grounded LLM synthesis."""
 
-from contracts.dossier import CompanyDossier, build_qualitative_prompt_context
+from contracts.dossier import (
+    CompanyDossier,
+    build_company_dossier,
+    build_qualitative_prompt_context,
+)
 from contracts.ports import (
     BudgetExceededError,
     MarketDataPort,
@@ -36,6 +40,7 @@ __all__ = [
     "RiskClaim",
     "SourceClaim",
     "UsageRecord",
+    "build_company_dossier",
     "build_qualitative_prompt_context",
     "compute_quantitative_snapshot",
     "validate_and_filter_brief",

@@ -37,10 +37,14 @@ Toda salida cualitativa del LLM atraviesa un **filtro determinista en código** 
 ## Consecuencias y riesgos
 
 - **Ventajas:** elimina por construcción las citas inventadas y los formatos corruptos; hace visible cualquier pérdida de calidad; protege el estado previo ante respuestas pobres.
-- **Limitación conocida:** comprobar que la URL existía en los resultados de búsqueda no prueba por sí solo que el contenido de la página respalde cada matiz de la frase. Por eso el enlace siempre se muestra junto al texto y las cifras citadas en narrativa jamás alimentan cálculos.
+- **Limitación conocida y *trade-offs*:**
+  - Comprobar que la URL existía en los resultados de búsqueda no prueba por sí solo que el contenido de la página respalde cada matiz de la frase. Por eso el enlace siempre se muestra junto al texto y las cifras citadas en narrativa jamás alimentan cálculos.
+  - El cotejo exacto (*exact match*) de URLs puede provocar falsos negativos ocasionales si el modelo normaliza una barra final (`/`) o limpia parámetros de seguimiento (`utm_*`). Se acepta este *trade-off* conservador a cambio de no relajar la validación con heurísticas permisivas.
 
 ## Criterios de verificación
 
-- Un punto con una URL válida en formato pero ausente de las URLs devueltas por la búsqueda es descartado e incrementa `discarded_count` (ver [`tests/test_grounding_and_budget.py`](../../tests/test_grounding_and_budget.py)).
-- Fechas futuras o inválidas y campos vacíos son rechazados por código.
-- Si tras el filtro falta negocio o riesgos, no se guarda nada y se lanza un error controlado.
+- **Verificado en este repositorio ([`tests/test_grounding_and_budget.py`](../../tests/test_grounding_and_budget.py)):**
+  - Un punto con una URL válida en formato pero ausente de las URLs devueltas por la búsqueda es descartado e incrementa `discarded_count`.
+  - Se validan fechas imposibles/futuras, longitudes máximas (`600`/`200`), `is_opinion` booleano en ventaja, secciones `null`/malformadas y recortes por límite (`4/4/4/6`) sin inflar `discarded_count`.
+  - Si tras el filtro falta negocio o riesgos, se lanza `InsufficientGroundedDataError` y no se sobrescribe el estado previo.
+- **Verificado en el repositorio privado:** persistencia en tabla PostgreSQL *append-only* con trigger que rechaza `UPDATE`, `DELETE` y `TRUNCATE`.

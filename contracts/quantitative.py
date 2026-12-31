@@ -2,6 +2,7 @@
 
 This module is strictly isolated from the AI layer and from external I/O:
 - Uses exact ``Decimal`` arithmetic for all financial ratios.
+- Rejects non-finite values (NaN, Infinity) fail-closed.
 - Returns frozen (immutable) snapshots.
 - Never imports qualitative modules, network clients, or LLM SDKs.
 """
@@ -58,6 +59,11 @@ class QuantitativeSnapshot:
     engine_version: str = ENGINE_VERSION
 
 
+def _require_finite(name: str, value: Decimal) -> None:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError(f"{name} must be a finite Decimal")
+
+
 def _quantize(value: Decimal, precision: Decimal) -> Decimal:
     return value.quantize(precision, rounding=ROUND_HALF_UP)
 
@@ -68,6 +74,17 @@ def compute_quantitative_snapshot(
     as_of: date,
 ) -> QuantitativeSnapshot:
     """Compute reproducible financial ratios purely from normalized accounting inputs."""
+    for field_name, field_value in (
+        ("revenue", statement.revenue),
+        ("operating_income", statement.operating_income),
+        ("net_income", statement.net_income),
+        ("free_cash_flow", statement.free_cash_flow),
+        ("total_debt", statement.total_debt),
+        ("cash_and_equivalents", statement.cash_and_equivalents),
+        ("shares_outstanding", statement.shares_outstanding),
+    ):
+        _require_finite(field_name, field_value)
+
     if statement.revenue <= 0:
         raise ValueError("revenue must be strictly positive")
     if statement.shares_outstanding <= 0:

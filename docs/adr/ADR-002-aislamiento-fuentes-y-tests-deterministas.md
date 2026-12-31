@@ -33,5 +33,7 @@ Si las llamadas a proveedores externos se reparten por el backend o se ejecutan 
 
 ## Criterios de verificación
 
-- Un test de frontera comprueba que solo el paquete de fuentes importa clientes de datos externos.
-- Toda la suite de tests pasa sin conexión a internet y sin variables de entorno ni credenciales (ver [`tests/test_grounding_and_budget.py`](../../tests/test_grounding_and_budget.py)).
+- **Verificado en este repositorio ([`tests/test_boundary.py`](../../tests/test_boundary.py), [`tests/test_grounding_and_budget.py`](../../tests/test_grounding_and_budget.py)):**
+  - Un test `ast` garantiza que ninguno de los módulos de `contracts/` importa librerías de terceros ni clientes de red.
+  - La orquestación punta a punta (`build_company_dossier`) corre sobre protocolos (`MarketDataPort`, `QualitativeLLMPort`) con adaptadores falsos en memoria y un fixture JSON grabado, sin internet ni credenciales.
+- **Verificado en el repositorio privado:** un test de frontera adicional comprueba que solo el paquete de fuentes importa los clientes reales de datos de mercado, complementado con pruebas de humo manuales sobre una base de pruebas aislada.

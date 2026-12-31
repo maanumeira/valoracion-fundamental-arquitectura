@@ -1,10 +1,11 @@
-"""Architectural boundary and determinism tests (ADR-001)."""
+"""Architectural boundary, allowlist AST, and numeric determinism tests (ADR-001)."""
 
 from __future__ import annotations
 
 import ast
+import sys
 import unittest
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -18,15 +19,13 @@ from contracts.quantitative import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FORBIDDEN_IMPORTS_IN_QUANTITATIVE = frozenset(
+QUANTITATIVE_ALLOWED_STDLIB = frozenset(
     {
-        "anthropic",
-        "httpx",
-        "openai",
-        "ports",
-        "qualitative",
-        "requests",
-        "urllib",
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "decimal",
+        "typing",
     }
 )
 
@@ -53,30 +52,91 @@ class TestArchitecturalBoundary(unittest.TestCase):
         )
         self.as_of = date(2026, 12, 15)
 
-    def test_quantitative_module_never_imports_ai_or_network_packages(self) -> None:
+    def test_quantitative_module_uses_strict_pure_stdlib_allowlist(self) -> None:
         source_path = REPO_ROOT / "contracts" / "quantitative.py"
         tree = ast.parse(source_path.read_text(encoding="utf-8"))
 
-        imported_roots: set[str] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    imported_roots.add(alias.name.split(".")[0])
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                for segment in node.module.split("."):
-                    imported_roots.add(segment)
+                    root = alias.name.split(".")[0]
+                    self.assertIn(
+                        root,
+                        QUANTITATIVE_ALLOWED_STDLIB,
+                        f"Disallowed import '{alias.name}' in quantitative.py",
+                    )
+            elif isinstance(node, ast.ImportFrom):
+                imported_names = [alias.name for alias in node.names]
+                self.assertEqual(
+                    node.level,
+                    0,
+                    f"Relative import not allowed in quantitative.py (names={imported_names})",
+                )
+                self.assertIsNotNone(node.module)
+                root = (node.module or "").split(".")[0]
+                self.assertIn(
+                    root,
+                    QUANTITATIVE_ALLOWED_STDLIB,
+                    f"Disallowed from-import '{node.module}' in quantitative.py",
+                )
 
-        violations = imported_roots & FORBIDDEN_IMPORTS_IN_QUANTITATIVE
-        self.assertEqual(
-            violations,
-            set(),
-            f"Forbidden imports found in quantitative engine: {sorted(violations)}",
-        )
+    def test_all_contracts_have_zero_third_party_dependencies(self) -> None:
+        allowed_roots = sys.stdlib_module_names | {"__future__", "contracts"}
+        for py_file in sorted((REPO_ROOT / "contracts").glob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        root = alias.name.split(".")[0]
+                        self.assertIn(
+                            root,
+                            allowed_roots,
+                            f"Third-party import '{alias.name}' in {py_file.name}",
+                        )
+                elif isinstance(node, ast.ImportFrom):
+                    self.assertEqual(node.level, 0, f"Relative import in {py_file.name}")
+                    root = (node.module or "").split(".")[0]
+                    self.assertIn(
+                        root,
+                        allowed_roots,
+                        f"Third-party from-import '{node.module}' in {py_file.name}",
+                    )
 
     def test_quantitative_snapshot_is_immutable(self) -> None:
         snapshot = compute_quantitative_snapshot(self.identity, self.statement, self.as_of)
         with self.assertRaises(FrozenInstanceError):
             snapshot.fcf_per_share = Decimal("999.99")  # type: ignore[misc]
+
+    def test_quantitative_engine_rejects_non_finite_and_non_positive_inputs(self) -> None:
+        invalid_cases = [
+            replace(self.statement, revenue=Decimal("0")),
+            replace(self.statement, revenue=Decimal("-10")),
+            replace(self.statement, revenue=Decimal("NaN")),
+            replace(self.statement, shares_outstanding=Decimal("0")),
+            replace(self.statement, shares_outstanding=Decimal("Infinity")),
+            replace(self.statement, free_cash_flow=Decimal("NaN")),
+            replace(self.statement, total_debt=Decimal("-Infinity")),
+        ]
+        for bad_stmt in invalid_cases:
+            with self.subTest(bad_stmt=bad_stmt), self.assertRaises(ValueError):
+                compute_quantitative_snapshot(self.identity, bad_stmt, self.as_of)
+
+    def test_quantitative_rounding_uses_round_half_up(self) -> None:
+        # 1 / 200 = 0.005 -> FCF per share = 1.005 -> ROUND_HALF_UP => 1.01
+        stmt = AnnualStatement(
+            fiscal_year=2025,
+            revenue=Decimal("200"),
+            operating_income=Decimal("1"),
+            net_income=Decimal("1"),
+            free_cash_flow=Decimal("201"),
+            total_debt=Decimal("10.005"),
+            cash_and_equivalents=Decimal("0"),
+            shares_outstanding=Decimal("200"),
+            currency="USD",
+        )
+        snapshot = compute_quantitative_snapshot(self.identity, stmt, self.as_of)
+        self.assertEqual(snapshot.fcf_per_share, Decimal("1.01"))
+        self.assertEqual(snapshot.net_debt, Decimal("10.01"))
 
     def test_dossier_quantitative_values_are_invariant_to_qualitative_layer(self) -> None:
         snapshot = compute_quantitative_snapshot(self.identity, self.statement, self.as_of)

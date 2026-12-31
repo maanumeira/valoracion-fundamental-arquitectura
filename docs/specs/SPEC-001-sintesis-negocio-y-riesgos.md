@@ -17,14 +17,14 @@ Solicitud (ISIN) ─► Valida formato y concurrencia ─► 202 Accepted (proce
 ## 2. Criterios verificables
 
 ### Entrada y aislamiento
-1. **Prompt sin cifras del motor:** la petición a la capa de IA incluye únicamente la fecha actual y metadatos identificativos (nombre, ticker, sector, país). Nunca recibe ratios, notas ni valoraciones calculadas por el motor cuantitativo.
+1. **Prompt sin cifras del motor:** la petición a la capa de IA incluye únicamente la fecha actual y metadatos identificativos (`isin`, `ticker`, `name`, `sector`, `country`). Nunca recibe ratios, notas ni valoraciones calculadas por el motor cuantitativo.
 2. **Invariancia del núcleo financiero:** consultar la valoración cuantitativa antes y después de guardar una síntesis cualitativa devuelve resultados idénticos.
 
 ### Validación y grounding
 3. **Condiciones para aceptar un punto:** un punto solo se conserva si cumple todas estas reglas:
    - todos los campos de texto, normalizados (espacios múltiples colapsados y extremos recortados), son no vacíos;
-   - `summary` y `impact` no superan 600 caracteres; `risk_name` y `horizon` no superan 200;
-   - `published_date` es una fecha ISO real (`YYYY`, `YYYY-MM` o `YYYY-MM-DD`) no posterior a la fecha de ejecución;
+   - `summary` y `impact` no superan 600 caracteres; `risk_name`, `horizon` y `source_name` no superan 200;
+   - `published_date` es una fecha ISO real (`YYYY`, `YYYY-MM` o `YYYY-MM-DD`, año `>= 1900`) no posterior a la fecha de ejecución;
    - `source_url` empieza por `http://` o `https://` y pertenece exactamente al conjunto de URLs devueltas por la herramienta de búsqueda en esa misma ejecución;
    - en ventaja competitiva, `is_opinion` es booleano explícito.
 4. **Orden, deduplicación y máximos:** se preserva el orden original sin duplicados por sección, con máximos de 4 puntos en negocio, 4 en sector, 4 en ventaja competitiva y 6 en riesgos. `discarded_count` contabiliza exclusivamente los puntos que incumplieron el criterio 3.
@@ -41,15 +41,15 @@ Implementado como contratos ejecutables en [`contracts/qualitative.py`](../../co
 - `SourceClaim`: `summary`, `published_date`, `source_name`, `source_url`, `is_opinion`
 - `RiskClaim`: `risk_name`, `impact`, `horizon`, `published_date`, `source_name`, `source_url`
 - `QualitativeBrief`: `isin`, `generated_at`, `reference_fiscal_year`, `business`, `sector`, `moat`, `risks`, `discarded_count`
-- `CompanyDossier`: composición inmutable de `QuantitativeSnapshot` + `QualitativeBrief | None`
+- `CompanyDossier`: composición inmutable de `QuantitativeSnapshot`, `QualitativeBrief | None` y `qualitative_error: str | None`
+- `build_company_dossier`: orquestador de referencia que consume `MarketDataPort`, `QualitativeLLMPort` y `MonthlyBudgetGuard` con degradación controlada
 
-## 4. Persistencia
+## 4. Persistencia y capa HTTP (repositorio privado)
 
-Tabla *append-only* en PostgreSQL:
+En la aplicación privada de producción, esta especificación se respalda en:
 
-- Columnas: `id`, `isin`, `created_at`, `schema_version`, `model_id`, `reference_fiscal_year`, `payload (jsonb)`.
-- Índice compuesto por `(isin, created_at DESC)` para recuperar la última síntesis sin escanear histórico.
-- Trigger de solo inserción que rechaza `UPDATE`, `DELETE` y `TRUNCATE` para garantizar trazabilidad temporal.
+- Validación de formato ISIN y concurrencia acotada (`409 Conflict`) en el endpoint asíncrono (`202 Accepted`).
+- Tabla *append-only* en PostgreSQL (`id`, `isin`, `created_at`, `schema_version`, `model_id`, `reference_fiscal_year`, `payload jsonb`), índice por `(isin, created_at DESC)` y trigger de solo inserción que rechaza `UPDATE`, `DELETE` y `TRUNCATE`.
 
 ## 5. Casos límite
 

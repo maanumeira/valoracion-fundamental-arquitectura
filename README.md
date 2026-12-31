@@ -2,7 +2,7 @@
 
 > Repositorio público de arquitectura, decisiones de diseño (ADRs), especificaciones (specs) y contratos ejecutables de un proyecto personal de valoración fundamental de empresas.
 >
-> **Nota de alcance:** el código propietario de valoración, las fuentes de datos reales y las credenciales permanecen en un repositorio privado. Este repositorio recoge los patrones de arquitectura, los contratos entre capas y los tests deterministas que garantizan la separación entre cálculo e IA.
+> **Nota de alcance:** el código propietario de valoración, las fuentes de datos reales y las credenciales permanecen en un repositorio privado. Este repositorio recoge los patrones de arquitectura, los contratos ejecutables entre capas y los tests deterministas que verifican la separación entre cálculo e IA.
 
 ## El problema
 
@@ -20,21 +20,35 @@ flowchart LR
     C["Informes y noticias"] --> D["Capa cualitativa (LLM + filtro de grounding)"]
     B --> E["Ficha única auditable"]
     D --> E
-    D -. "Sin acceso a modificar cálculos" .-> B
+    D -.->|Sin acceso a modificar cálculos| B
 ```
 
-- **Capa determinista (`contracts/quantitative.py`):** normaliza métricas, trabaja en aritmética decimal exacta (`Decimal`) y expone un contrato inmutable. No importa ningún módulo de IA ni depende de la red.
-- **Capa probabilística (`contracts/qualitative.py`):** sintetiza negocio, sector, ventaja competitiva y riesgos a partir de fuentes externas. Todo punto exige fecha válida y una URL verificada contra la lista real devuelta por la herramienta de búsqueda; lo que no pasa el filtro se descarta antes de persistir y queda contabilizado.
-- **Composición unidireccional (`contracts/dossier.py`):** la ficha final junta ambas capas en solo lectura. Un fallo, un corte de presupuesto o una respuesta parcial de la IA jamás altera ni bloquea el cálculo cuantitativo.
+- **Capa determinista (`contracts/quantitative.py`):** normaliza métricas, opera en aritmética decimal exacta (`Decimal`), rechaza `NaN`/`Infinity` en *fail-closed* y devuelve snapshots inmutables. Un test `ast` por *allowlist* garantiza que solo importa módulos puros de la stdlib.
+- **Capa probabilística (`contracts/qualitative.py`):** sintetiza negocio, sector, ventaja competitiva y riesgos. Todo punto exige fecha ISO real no futura y una URL verificada contra la lista exacta devuelta por la búsqueda de esa sesión; lo que no supera el filtro se descarta antes de persistir y queda contabilizado en `discarded_count`.
+- **Orquestación y presupuesto (`contracts/dossier.py`, `contracts/ports.py`):** `build_company_dossier` compone ambas capas mediante protocolos (`MarketDataPort`, `QualitativeLLMPort`) y `MonthlyBudgetGuard` (con bloqueo `threading.Lock`, reserva previa anti-TOCTOU y ventana mensual). Si la IA falla o se alcanza el tope de gasto, la ficha degrada con gracia y el cálculo cuantitativo permanece intacto.
+
+## Ejemplo de ficha de salida (fixture sintético `ACME`)
+
+Al ejecutar el flujo completo sobre [`tests/fixtures/acme_recorded_session.json`](tests/fixtures/acme_recorded_session.json) (empresa ficticia `ACME Industrial Systems Corp.`):
+
+- **Capa cuantitativa (código determinista, FY 2025):**
+  - Margen operativo: `18,50 %` · Margen neto: `13,20 %` · Margen FCF: `15,40 %`
+  - Deuda neta: `120,00 M USD` · FCF por acción: `3,08 USD`
+- **Capa cualitativa (LLM + filtro determinista de grounding):**
+  - **Negocio:** *Designs and maintains industrial automation hardware under multi-year service contracts.* (ACME Annual Report 2025 · `2026-02-20` · URL verificada)
+  - **Ventaja competitiva (`is_opinion: true`):** *High switching costs tied to proprietary spare-parts calibration and multi-year maintenance SLAs.* (URL verificada)
+  - **Riesgos:** *Customer concentration — Top five industrial accounts represent a material share of recurring maintenance renewals.* (plazo 2–4 años · URL verificada)
+  - **Auditoría del filtro:** `2 puntos descartados` automáticamente (1 URL inventada no presente en la búsqueda + 1 fecha futura `2099-01-01`). Ninguna cifra narrativa toca el motor cuantitativo.
 
 ## Qué encontrarás en este repositorio
 
 | Ruta | Contenido |
 | --- | --- |
-| [`docs/adr/`](docs/adr/) | 4 Architecture Decision Records sanitizados con contexto, decisión, alternativas descartadas, riesgos y criterios de verificación. |
+| [`docs/adr/`](docs/adr/) | 4 Architecture Decision Records sanitizados con contexto, decisión, alternativas descartadas, riesgos y separación explícita entre lo verificado aquí y en el repo privado. |
 | [`docs/specs/SPEC-001-sintesis-negocio-y-riesgos.md`](docs/specs/SPEC-001-sintesis-negocio-y-riesgos.md) | Ejemplo de diseño dirigido por especificaciones (SDD) previo a la implementación: criterios verificables, contrato, persistencia *append-only* y casos límite. |
-| [`contracts/`](contracts/) | Contratos ejecutables en Python estándar (`dataclasses` inmutables, `Decimal`, `Protocol`) que modelan la frontera entre cálculo, grounding cualitativo y control de presupuesto. |
-| [`tests/`](tests/) | Suite determinista sin llamadas a red ni a modelos reales: incluye un test de arquitectura por `ast`, pruebas de *grounding* sobre respuestas grabadas y verificación *fail-closed* del tope de gasto. |
+| [`contracts/`](contracts/) | Contratos y orquestador ejecutables en Python estándar (`dataclasses` inmutables, `Decimal`, `Protocol`, `MonthlyBudgetGuard` thread-safe). |
+| [`tests/`](tests/) | Suite determinista de 18 tests sin red ni modelo real: test `ast` por *allowlist*, casos borde (`NaN`, `null`, longitudes, fechas), concurrencia TOCTOU y flujo completo con adaptadores falsos. |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Pipeline de CI con `ruff`, `unittest` y `pytest` en Python 3.11 y 3.12. |
 
 ### ADRs incluidos
 
@@ -45,14 +59,14 @@ flowchart LR
 
 ## Cómo ejecutar los tests (cero dependencias externas)
 
-Los contratos y tests usan únicamente la biblioteca estándar de Python 3.11+ y datos sintéticos grabados en [`tests/fixtures/acme_recorded_session.json`](tests/fixtures/acme_recorded_session.json). No requieren claves de API ni conexión a internet.
+Los contratos y tests usan únicamente la biblioteca estándar de Python 3.11+ y datos sintéticos grabados. No requieren claves de API ni conexión a internet.
 
 ```bash
-# Con pytest (si lo tienes instalado)
-pytest -v
-
-# O directamente con Python estándar (cero instalaciones)
+# Con Python estándar (cero instalaciones)
 python3 -m unittest discover -s tests -v
+
+# O con pytest (si lo tienes instalado)
+pytest -v
 
 # Lint y formato (opcional, si tienes ruff)
 ruff check . && ruff format --check .
@@ -62,9 +76,9 @@ ruff check . && ruff format --check .
 
 El proyecto real sigue un ciclo repetible para evitar que la separación de capas se degrade al añadir funcionalidades:
 
-1. **Spec antes de código:** cada cambio define objetivo, criterios verificables, contrato de datos, tabla de decisiones afectadas y casos límite.
+1. **Spec antes de código:** cada cambio define objetivo, criterios verificables, contrato de datos, decisiones afectadas y casos límite.
 2. **ADRs vivos:** cada decisión estructural documenta alternativas descartadas, qué puede salir mal y qué condiciones obligarían a reabrirla.
-3. **TDD y tests deterministas:** la suite automática corre siempre en local sin tocar APIs externas, modelos ni base de datos de producción. Los contratos de frontera (por ejemplo, que el motor de cálculo nunca importe el módulo de IA) se verifican en cada ejecución.
+3. **TDD y tests deterministas:** la suite automática corre siempre en local sin tocar APIs externas, modelos ni base de datos de producción. Las fronteras de importación y el presupuesto *fail-closed* se verifican en cada ejecución.
 4. **Persistencia *append-only*:** las síntesis cualitativas y el histórico de análisis se guardan como registros inmutables para conservar auditoría temporal.
 
 ## Licencia

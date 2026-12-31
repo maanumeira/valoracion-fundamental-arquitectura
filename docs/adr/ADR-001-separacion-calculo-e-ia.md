@@ -18,7 +18,7 @@ Establecer una **frontera estricta y unidireccional** entre la capa determinista
 
 1. **El código calcula:** toda normalización contable, ratio y métrica de valoración se ejecuta en Python con aritmética decimal exacta (`Decimal`) y funciones puras sin efectos secundarios, respaldadas por PostgreSQL para persistencia auditable.
 2. **El modelo sintetiza:** el LLM queda restringido a tareas cualitativas (resumen de negocio, riesgos, noticias y propuesta inicial de comparables sujeta a confirmación humana).
-3. **Flujo en una sola dirección:** ninguna salida de texto del LLM entra en una fórmula ni muta un objeto cuantitativo. Los prompts cualitativos reciben metadatos de identificación de la empresa (nombre, ticker, sector, país), nunca cifras calculadas del motor de valoración.
+3. **Flujo en una sola dirección:** ninguna salida de texto del LLM entra en una fórmula ni muta un objeto cuantitativo. Los prompts cualitativos reciben metadatos de identificación de la empresa (`isin`, `ticker`, `name`, `sector`, `country` y fecha), nunca cifras calculadas del motor de valoración.
 4. **Aislamiento de dependencias:** el paquete de valoración no puede importar ningún módulo de la capa de IA ni ningún SDK de proveedor LLM.
 
 ## Alternativas descartadas
@@ -35,6 +35,8 @@ Establecer una **frontera estricta y unidireccional** entre la capa determinista
 
 ## Criterios de verificación
 
-- Un test de análisis estático (`ast`) verifica que el módulo cuantitativo no importa módulos de IA ni SDKs de LLM (ver [`tests/test_boundary.py`](../../tests/test_boundary.py)).
-- Los snapshots cuantitativos son estructuras inmutables (`frozen=True`).
-- Componer la ficha con o sin síntesis cualitativa produce métricas cuantitativas bit a bit idénticas.
+- **Verificado en este repositorio ([`tests/test_boundary.py`](../../tests/test_boundary.py)):**
+  - Un test `ast` con *allowlist* estricta garantiza que `contracts/quantitative.py` solo importa módulos puros de la stdlib (rechazando imports relativos, módulos de IA o red).
+  - Los snapshots cuantitativos son inmutables (`frozen=True`) y rechazan `NaN`/`Infinity` en *fail-closed*.
+  - Componer la ficha con o sin síntesis cualitativa (o ante fallos de la IA) produce métricas cuantitativas bit a bit idénticas.
+- **Verificado en el repositorio privado:** la misma regla `ast` se aplica sobre todo el paquete de valoración y los endpoints de la API de producción.

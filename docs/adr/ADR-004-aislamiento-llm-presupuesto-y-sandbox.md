@@ -48,6 +48,8 @@ Integrar llamadas a modelos LLM en una aplicación real introduce tres riesgos o
 
 ## Criterios de verificación
 
-- Con un presupuesto agotado o insuficiente para el peor caso, `BudgetGuard` bloquea la llamada antes de invocar al adaptador LLM (ver [`tests/test_grounding_and_budget.py`](../../tests/test_grounding_and_budget.py)).
-- Cada intento (exitoso o fallido) queda registrado en el libro de gasto.
-- En el paso de lectura documental, el proceso del modelo no tiene herramientas de red ni escritura.
+- **Verificado en este repositorio ([`tests/test_grounding_and_budget.py`](../../tests/test_grounding_and_budget.py)):**
+  - `MonthlyBudgetGuard` bloquea la llamada antes de invocar al adaptador LLM cuando el gasto comprometido del mes más el peor caso supera el tope, y rechaza valores `NaN`/`Infinity` en *fail-closed*.
+  - Un test multihilo verifica que la reserva previa bajo `threading.Lock` impide superar el tope ante llamadas concurrentes (sin condición de carrera TOCTOU).
+  - Cada intento (exitoso o fallido) queda registrado en el libro de gasto con mes y techos de tokens, y la ventana presupuestaria se reinicia al cambiar de mes.
+- **Verificado en el repositorio privado:** candado transaccional sobre la tabla de uso en PostgreSQL y prueba de encierro del sandbox documental verificando rechazo de lectura fuera del directorio temporal y ausencia de herramientas de red o escritura.
